@@ -23,6 +23,7 @@ class AudioEngine(private val ctx: Context, private val pads: List<PadParams>) {
     companion object {
         const val MAX_BLOCK = 2048
         const val CAPACITY_FRAMES = 8192
+        const val BEAT_HIST = 8
     }
 
     val sampleRate: Int
@@ -63,6 +64,17 @@ class AudioEngine(private val ctx: Context, private val pads: List<PadParams>) {
     @Volatile var dspErrors = 0
     @Volatile var loadPercent = 0f
     @Volatile var bufferFrames = 0
+
+    // ---- niveaux par piste (0..15 = pads, 16 = master)
+    /** Plus fort pic depuis la dernière lecture par l'UI (linéaire) ; l'UI le remet à zéro. */
+    val padPk = FloatArray(17)
+
+    /** Pic de chaque battement, en anneau de BEAT_HIST cases par piste. */
+    val beatHist = FloatArray(17 * BEAT_HIST)
+    @Volatile var beatCount = 0L
+    private val beatMax = FloatArray(17)
+    private var beatAcc = 0f
+    private var beatWasPlaying = false
 
     // ---- niveaux de sortie (lus et remis à zéro par l'UI)
     @Volatile var outPeakL = 0f
@@ -282,18 +294,13 @@ class AudioEngine(private val ctx: Context, private val pads: List<PadParams>) {
                     val isKey = i == kp
 
                     if (anyFx && !v.isActive() && !hasEv && padQuiet[i] >= 400) continue
+                    if (!anyFx && !v.isActive() && !hasEv) { padQuiet[i] = 0; continue }
 
-                    val tl: FloatArray
-                    val tr: FloatArray
-                    if (anyFx) {
-                        java.util.Arrays.fill(padL, 0, blk, 0f)
-                        java.util.Arrays.fill(padR, 0, blk, 0f)
-                        tl = padL; tr = padR
-                    } else if (isKey) {
-                        tl = keyL; tr = keyR
-                    } else {
-                        tl = mixL; tr = mixR
-                    }
+                    // chaque piste est rendue à part : on mesure son niveau avant de l'ajouter au mix
+                    java.util.Arrays.fill(padL, 0, blk, 0f)
+                    java.util.Arrays.fill(padR, 0, blk, 0f)
+                    val tl = padL
+                    val tr = padR
 
                     var pos = 0
                     if (hasEv) {
@@ -314,24 +321,21 @@ class AudioEngine(private val ctx: Context, private val pads: List<PadParams>) {
                     }
                     v.render(tl, tr, pos, blk - pos, sampleRate)
 
-                    if (anyFx) {
-                        if (isKey) {
-                            for (k in 0 until blk) { keyL[k] = padL[k]; keyR[k] = padR[k] }
-                        }
-                        for (fx in pc) if (fx.enabled) { fx.runAuto(blk, seq.bpm.value, sampleRate); fx.process(padL, padR, blk) }
-                        var peak = 0f
-                        for (k in 0 until blk) {
-                            peak = max(peak, max(abs(padL[k]), abs(padR[k])))
-                            mixL[k] += padL[k]
-                            mixR[k] += padR[k]
-                        }
-                        padQuiet[i] = if (v.isActive() || peak > 1e-5f) 0 else padQuiet[i] + 1
-                    } else {
-                        padQuiet[i] = 0
-                        if (isKey) {
-                            for (k in 0 until blk) { mixL[k] += keyL[k]; mixR[k] += keyR[k] }
-                        }
+                    if (isKey) {
+                        for (k in 0 until blk) { keyL[k] = padL[k]; keyR[k] = padR[k] }
                     }
+                    if (anyFx) {
+                        for (fx in pc) if (fx.enabled) { fx.runAuto(blk, seq.bpm.value, sampleRate); fx.process(padL, padR, blk) }
+                    }
+                    var peak = 0f
+                    for (k in 0 until blk) {
+                        peak = max(peak, max(abs(padL[k]), abs(padR[k])))
+                        mixL[k] += padL[k]
+                        mixR[k] += padR[k]
+                    }
+                    padQuiet[i] = if (!anyFx || v.isActive() || peak > 1e-5f) 0 else padQuiet[i] + 1
+                    if (peak > padPk[i]) padPk[i] = peak
+                    if (peak > beatMax[i]) beatMax[i] = peak
                 }
 
                 val ch = chain
@@ -355,6 +359,23 @@ class AudioEngine(private val ctx: Context, private val pads: List<PadParams>) {
                 if (pkL > outPeakL) outPeakL = pkL
                 if (pkR > outPeakR) outPeakR = pkR
                 if (pkL >= 1f || pkR >= 1f) clipHit = true
+                // niveau master et horloge des battements : à chaque battement, le pic de chaque piste est inscrit
+                val mpk = max(pkL, pkR)
+                if (mpk > padPk[16]) padPk[16] = mpk
+                if (mpk > beatMax[16]) beatMax[16] = mpk
+                val playingNow = seq.playing
+                if (playingNow && !beatWasPlaying) beatAcc = 0f
+                beatWasPlaying = playingNow
+                beatAcc += blk * seq.bpm.value / 60f / sampleRate
+                if (beatAcc >= 1f) {
+                    val slot = (beatCount % BEAT_HIST).toInt()
+                    for (q in 0 until 17) {
+                        beatHist[q * BEAT_HIST + slot] = beatMax[q]
+                        beatMax[q] = 0f
+                    }
+                    beatAcc -= beatAcc.toInt()
+                    beatCount = beatCount + 1
+                }
                 } catch (e: Throwable) {
                     // un effet qui plante ne doit jamais tuer le thread audio
                     java.util.Arrays.fill(out, 0f)

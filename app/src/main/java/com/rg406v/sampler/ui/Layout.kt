@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.max
 import com.rg406v.sampler.MODES
 import com.rg406v.sampler.ModeDef
 import com.rg406v.sampler.SamplerState
@@ -415,7 +416,8 @@ private fun MixerScreen(state: SamplerState) {
             Pill("pads 1–8", bank.intValue == 0, AccSampler) { bank.intValue = 0 }
             Pill("pads 9–16", bank.intValue == 1, AccSampler) { bank.intValue = 1 }
             Spacer(Modifier.weight(1f))
-            Text("M / S agissent sur le séquenceur", fontSize = 10.sp, color = Dim)
+            BeatDot(state)
+            Text("niveaux en direct · traits = pic de chaque battement", fontSize = 10.sp, color = Dim)
         }
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             for (k in 0 until 8) {
@@ -457,7 +459,11 @@ private fun MixChannel(state: SamplerState, i: Int, modifier: Modifier) {
             textAlign = TextAlign.Center,
         )
         Knob(pad.pan, AccFx, knobSize = 28.dp, showValue = false)
-        VFader(pad.volume, AccSampler, Modifier.weight(1f).width(26.dp))
+        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            VFader(pad.volume, AccSampler, Modifier.width(24.dp).fillMaxHeight())
+            TrackMeter(state, i, Modifier.weight(1f).fillMaxHeight())
+        }
+        PeakText(state, i)
         Text(pad.volume.display(), fontSize = 8.sp, color = Dim, maxLines = 1)
         Pill("M", muted, AccFm, Modifier.fillMaxWidth(), hPad = 0) { state.toggleMute(i) }
         Pill("S", solo, AccGrain, Modifier.fillMaxWidth(), hPad = 0) { state.toggleSolo(i) }
@@ -473,7 +479,11 @@ private fun MixMaster(state: SamplerState, modifier: Modifier) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text("master", fontSize = 10.sp, color = TextHi)
-        VFader(state.engine.master, AccFx, Modifier.weight(1f).width(30.dp))
+        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            VFader(state.engine.master, AccFx, Modifier.width(22.dp).fillMaxHeight())
+            TrackMeter(state, 16, Modifier.weight(1f).fillMaxHeight())
+        }
+        PeakText(state, 16)
         Text(state.engine.master.display(), fontSize = 8.sp, color = Dim, maxLines = 1)
     }
 }
@@ -510,5 +520,94 @@ internal fun VFader(p: Param, acc: Accent, modifier: Modifier) {
             )
             drawLine(Color.White, Offset(0f, size.height - h), Offset(size.width, size.height - h), strokeWidth = 4f)
         }
+    }
+}
+
+private fun peakDb(x: Float): Float = 20f * kotlin.math.log10(x + 1e-6f)
+private fun dbPos(db: Float): Float = ((db + 48f) / 48f).coerceIn(0f, 1f)
+
+/**
+ * Niveau de la piste en temps réel (barre à gauche, trait blanc = pic retenu) et, à droite, un trait à la
+ * hauteur du pic de chacun des 8 derniers battements : le plus récent est le plus clair.
+ */
+@Composable
+private fun TrackMeter(state: SamplerState, i: Int, modifier: Modifier) {
+    val eng = state.engine
+    val tick = rememberTick(33)
+    val mem = remember { floatArrayOf(0f, 0f, 0f) } // niveau, retenue, compteur de retenue
+    val shape = RoundedCornerShape(6.dp)
+    Canvas(modifier.clip(shape).background(Bg, shape).border(1.dp, Line, shape)) {
+        tick.intValue
+        val w = size.width
+        val h = size.height
+        // temps réel : attaque instantanée, retombée douce
+        val pk = eng.padPk[i]
+        eng.padPk[i] = 0f
+        mem[0] = max(pk, mem[0] * 0.80f)
+        if (pk >= mem[1]) { mem[1] = pk; mem[2] = 0f } else { mem[2] += 1f; if (mem[2] > 30f) mem[1] *= 0.93f }
+        val barW = w * 0.42f
+        val lvl = dbPos(peakDb(mem[0]))
+        // repères à -6, -12, -24 dB
+        for (d in floatArrayOf(-6f, -12f, -24f)) {
+            val y = h - h * dbPos(d)
+            drawLine(Line, Offset(0f, y), Offset(w, y), strokeWidth = 1f)
+        }
+        val segs = 24
+        val sh = h / segs
+        for (sIdx in 0 until segs) {
+            val pos = (sIdx + 1f) / segs
+            if (pos > lvl) break
+            val col = if (pos > 0.96f) Color(0xFFFF3B5C) else if (pos > 0.80f) Amber else Color(0xFF5CE1A1)
+            drawRect(col, Offset(0f, h - (sIdx + 1) * sh + 1f), Size(barW, sh - 1.5f))
+        }
+        val hy = h - h * dbPos(peakDb(mem[1]))
+        drawLine(Color.White, Offset(0f, hy), Offset(barW, hy), strokeWidth = 2f)
+        // pic de chaque battement
+        val bc = eng.beatCount
+        val x0 = barW + 3f
+        val tw = w - x0 - 2f
+        for (k in 0 until com.rg406v.sampler.audio.AudioEngine.BEAT_HIST) {
+            val n = bc - 1 - k
+            if (n < 0) break
+            val v = eng.beatHist[i * com.rg406v.sampler.audio.AudioEngine.BEAT_HIST + (n % com.rg406v.sampler.audio.AudioEngine.BEAT_HIST).toInt()]
+            val y = h - h * dbPos(peakDb(v))
+            val a = 1f - k * 0.11f
+            val col = if (v >= 0.89f) Color(0xFFFF3B5C) else Cyan
+            drawLine(col.copy(alpha = a), Offset(x0, y), Offset(x0 + tw, y), strokeWidth = if (k == 0) 4f else 2.5f)
+        }
+    }
+}
+
+/** Pic du dernier battement en dB sous le niveau (rouge si proche de la saturation). */
+@Composable
+private fun PeakText(state: SamplerState, i: Int) {
+    val tick = rememberTick(120)
+    tick.intValue
+    val eng = state.engine
+    val bc = eng.beatCount
+    val v = if (bc > 0) eng.beatHist[i * com.rg406v.sampler.audio.AudioEngine.BEAT_HIST + ((bc - 1) % com.rg406v.sampler.audio.AudioEngine.BEAT_HIST).toInt()] else 0f
+    val db = peakDb(v)
+    Text(
+        if (v < 0.0005f) "−∞" else "%.1f".format(db),
+        fontSize = 9.sp,
+        color = if (v >= 0.89f) Pink else TextHi,
+        maxLines = 1,
+    )
+}
+
+/** Petit voyant qui s'allume à chaque battement. */
+@Composable
+private fun BeatDot(state: SamplerState) {
+    val tick = rememberTick(33)
+    val mem = remember { longArrayOf(-1L, 0L) }
+    Canvas(Modifier.width(18.dp).height(18.dp)) {
+        tick.intValue
+        val bc = state.engine.beatCount
+        if (bc != mem[0]) { mem[0] = bc; mem[1] = System.nanoTime() }
+        val age = (System.nanoTime() - mem[1]) / 1e9f
+        val a = (1f - age * 4f).coerceIn(0f, 1f)
+        drawCircle(Line, size.minDimension * 0.28f, center)
+        drawCircle(Pink.copy(alpha = a), size.minDimension * 0.42f, center)
+        drawCircle(Color.White.copy(alpha = a), size.minDimension * 0.2f, center)
     }
 }
