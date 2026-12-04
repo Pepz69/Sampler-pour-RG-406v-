@@ -268,7 +268,7 @@ internal fun VizFullscreen(state: SamplerState) {
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(rememberPageScroll())
                     .padding(top = 44.dp),
                 verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
             ) {

@@ -107,7 +107,7 @@ internal fun KitsPanel(state: SamplerState) {
     val pad = state.pads[state.selectedPad]
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().verticalScroll(rememberPageScroll()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -307,7 +307,7 @@ internal fun KitsPanel(state: SamplerState) {
 @Composable
 internal fun PunchPanel(state: SamplerState) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().verticalScroll(rememberPageScroll()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -387,7 +387,7 @@ internal fun AudioPanel(state: SamplerState) {
     val totalMs = blk * nbuf * 1000f / sr
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().verticalScroll(rememberPageScroll()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text("audio : tampon et latence", fontSize = 16.sp, fontWeight = FontWeight.Light)

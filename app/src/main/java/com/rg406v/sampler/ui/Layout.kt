@@ -368,7 +368,7 @@ private fun PadsScreen(state: SamplerState) {
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         PadGrid(state, Modifier.weight(1.3f).fillMaxHeight())
         Column(
-            Modifier.weight(0.7f).fillMaxHeight().verticalScroll(rememberScrollState()),
+            Modifier.weight(0.7f).fillMaxHeight().verticalScroll(rememberPageScroll()),
             verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             Text("pad ${state.selectedPad + 1}", fontSize = 16.sp, fontWeight = FontWeight.Light)
@@ -395,7 +395,7 @@ private fun PadsScreen(state: SamplerState) {
             SectionTitle("raccourcis manette")
             Text(
                 "A B X Y + croix = pads 1–8 · L1 = pads 9–16 · R1 = punch-in · " +
-                    "L2 / R2 = pattern − / + · Select = mode suivant · " +
+                    "L2 / R2 = faire défiler le menu · L1 + L2/R2 = pattern − / + · Select = mode suivant · " +
                     "Select maintenu (shift) + pad = choisir sans jouer, + L2/R2 = sous-page, + start = rec.",
                 fontSize = 10.sp,
                 color = Dim,

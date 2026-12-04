@@ -128,7 +128,7 @@ internal fun SeqPanel(state: SamplerState) {
     LaunchedEffect(tr, seq.current) { state.lockStep = -1 }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().verticalScroll(rememberPageScroll()),
         verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         TransportRow(state)
@@ -263,7 +263,7 @@ internal fun PianoPanel(state: SamplerState) {
     val rootPc = state.engine.scaleRoot.value.toInt()
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().verticalScroll(rememberPageScroll()),
         verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         Row(

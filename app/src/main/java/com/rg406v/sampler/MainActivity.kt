@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -16,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.rg406v.sampler.ui.PageScroll
 import com.rg406v.sampler.ui.SamplerApp
 import kotlin.math.abs
 import kotlin.math.max
@@ -75,10 +77,15 @@ class MainActivity : ComponentActivity() {
     private val hatState = BooleanArray(4)
     private var hatActive = true
 
+    // L2 / R2 : défilement des menus (maintenu = défilement continu)
+    private var scrollDir = 0
+    private var scrollSince = 0L
+
     private val handler = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
             state.stickAdjust(lx, ly, rx, ry, 0.016f)
+            if (scrollDir != 0 && SystemClock.uptimeMillis() - scrollSince > 280L) PageScroll.by(scrollDir * 18f)
             handler.postDelayed(this, 16)
         }
     }
@@ -133,6 +140,17 @@ class MainActivity : ComponentActivity() {
         val slot = padKeys[code]
         val known = slot != null || code in otherKeys
         if (!known) return false
+        val isTrigger = code == KeyEvent.KEYCODE_BUTTON_L2 || code == KeyEvent.KEYCODE_BUTTON_R2
+        if (isTrigger && !down) scrollDir = 0
+        // L2 / R2 seuls : font défiler le menu affiché vers le haut / le bas (avec L1 ou Shift : anciennes actions)
+        if (isTrigger && down && !state.shiftHeld && !state.bankHeld) {
+            if (!repeat) {
+                scrollDir = if (code == KeyEvent.KEYCODE_BUTTON_L2) -1 else 1
+                scrollSince = SystemClock.uptimeMillis()
+                PageScroll.by(scrollDir * 240f)
+            }
+            return true
+        }
         if (down && repeat) return true
         if (down && state.shiftHeld && code != KeyEvent.KEYCODE_BUTTON_SELECT) shiftUsed = true
 

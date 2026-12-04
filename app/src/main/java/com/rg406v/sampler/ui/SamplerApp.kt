@@ -234,7 +234,7 @@ internal fun FxPanel(state: SamplerState) {
     val chain = state.chain()
     val sel = chain.getOrNull(state.selectedFx) ?: return
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().verticalScroll(rememberPageScroll()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -318,7 +318,7 @@ internal fun PadPanel(state: SamplerState) {
     val mode = pad.mode.value.toInt()
     val acc = modeAccent(mode)
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().verticalScroll(rememberPageScroll()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -394,10 +394,10 @@ internal fun PadPanel(state: SamplerState) {
 
             Text(
                 when (mode) {
-                    1 -> "sticks : gauche = position / taille, droit = densité / spray · R2 = micro"
-                    2 -> "sticks : gauche = ratio / index, droit = feedback / mod decay · R2 = micro"
-                    3 -> "sticks : gauche = position / sync, droit = unison / détune · R2 = micro"
-                    else -> "sticks : gauche = pitch / volume, droit = début / fin · R2 = micro"
+                    1 -> "sticks : gauche = position / taille, droit = densité / spray · L1 + R2 = micro"
+                    2 -> "sticks : gauche = ratio / index, droit = feedback / mod decay · L1 + R2 = micro"
+                    3 -> "sticks : gauche = position / sync, droit = unison / détune · L1 + R2 = micro"
+                    else -> "sticks : gauche = pitch / volume, droit = début / fin · L1 + R2 = micro"
                 },
                 fontSize = 10.sp,
                 color = Dim,
