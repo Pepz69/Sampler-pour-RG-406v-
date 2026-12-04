@@ -108,7 +108,7 @@ fun SamplerApp(state: SamplerState) {
     MaterialTheme(colorScheme = darkColorScheme(primary = Violet)) {
         Surface(color = Bg, contentColor = TextHi, modifier = Modifier.fillMaxSize()) {
             AppShell(state)
-            VizFullscreen()
+            VizFullscreen(state)
         }
     }
 }
@@ -618,6 +618,7 @@ internal fun Knob(
     modifier: Modifier = Modifier,
     knobSize: Dp = 58.dp,
     showValue: Boolean = true,
+    showName: Boolean = true,
 ) {
     val drag = remember { floatArrayOf(0f) }
     // les réglages automatisables animent un anneau ambre : la valeur réellement entendue
@@ -696,15 +697,17 @@ internal fun Knob(
             val c = Offset(this.size.width / 2f, this.size.height / 2f)
             drawCircle(Color.White, (knobSize.value * 0.075f).dp.toPx(), Offset(c.x + r * cos(ang), c.y + r * sin(ang)))
         }
+        if (showName) {
         Text(
-            p.name.lowercase(),
-            fontSize = 11.sp,
-            color = Dim,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.widthIn(max = 82.dp),
-        )
+                p.name.lowercase(),
+                fontSize = 11.sp,
+                color = Dim,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(max = 82.dp),
+            )
+        }
         if (showValue) {
             Text(
                 p.display().lowercase(),

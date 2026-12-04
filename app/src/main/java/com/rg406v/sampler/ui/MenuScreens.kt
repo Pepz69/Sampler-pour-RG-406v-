@@ -316,7 +316,6 @@ internal fun PunchPanel(state: SamplerState) {
             Knob(state.engine.punch.mix, AccFx, knobSize = 48.dp)
         }
         Text("maintiens un bouton pour appliquer l'effet à tout le son, relâche pour revenir.", fontSize = 10.sp, color = Dim)
-        PunchViz(state)
         for (row in 0 until 4) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (c in 0 until 3) {

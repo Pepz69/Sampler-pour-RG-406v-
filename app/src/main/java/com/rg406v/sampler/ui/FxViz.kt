@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -53,6 +54,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rg406v.sampler.SamplerState
+import com.rg406v.sampler.TAB_PUNCH
+import com.rg406v.sampler.audio.PunchFx
 import com.rg406v.sampler.audio.BitcrusherFx
 import com.rg406v.sampler.audio.ChorusFx
 import com.rg406v.sampler.audio.CompressorFx
@@ -245,33 +248,43 @@ private fun Vizable(knobs: List<Param>, body: @Composable () -> Unit) {
     }
 }
 
-/** Fenêtre plein écran : le graphique en grand, les boutons du réglage dessous. À appeler une fois à la racine. */
+/**
+ * Plein écran : un calque posé sur l'appli (pas une fenêtre séparée), donc la manette et les pads continuent de
+ * jouer, rien ne le ferme par erreur, et les 16 pads restent touchables en bas pour entendre ce qu'on règle.
+ * Se ferme avec « fermer ✕ » ou le bouton retour.
+ */
 @Composable
-internal fun VizFullscreen() {
+internal fun VizFullscreen(state: SamplerState) {
     val c = VizFull.content ?: return
-    Dialog(
-        onDismissRequest = { VizFull.content = null },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    androidx.activity.compose.BackHandler { VizFull.content = null }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Bg)
+            .pointerInput(Unit) { detectTapGestures { } },
     ) {
-        Box(Modifier.fillMaxSize().background(Bg)) {
+        Column(Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) {
             Column(
                 Modifier
-                    .fillMaxSize()
+                    .weight(1f)
+                    .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(start = 14.dp, end = 14.dp, top = 48.dp, bottom = 12.dp),
+                    .padding(top = 44.dp),
                 verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
             ) {
                 CompositionLocalProvider(LocalVizFull provides true) { c() }
                 val ks = VizFull.knobs
                 if (ks.isNotEmpty()) {
-                    Text("réglages · ou touche directement le graphique", fontSize = 10.sp, color = Dim)
+                    Text("réglages · ou touche directement le graphique · les pads du bas jouent le son", fontSize = 10.sp, color = Dim)
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
                         ks.forEach { k -> Box(Modifier.width(84.dp)) { Knob(k, AccFx, knobSize = 64.dp) } }
                     }
                 }
             }
-            Pill("fermer ✕", false, AccFx, Modifier.align(Alignment.TopEnd).padding(10.dp)) { VizFull.content = null }
+            Spacer(Modifier.height(6.dp))
+            PadStrip(state)
         }
+        Pill("fermer ✕", false, AccFx, Modifier.align(Alignment.TopEnd).padding(10.dp)) { VizFull.content = null }
     }
 }
 
@@ -1551,4 +1564,55 @@ internal fun LfoViz(state: SamplerState, e: Effect) {
         drawCircle(Color.White, 5.dp.toPx(), Offset(dx, dy))
     }
     VizCaption("forme du LFO · le point parcourt un cycle à la vitesse réglée · touche en haut/bas pour la profondeur")
+}
+
+
+/** Rendu des effets punch-in en petit, pour le bandeau du haut : toujours visible. Toucher = aller à la page punch-in. */
+@Composable
+internal fun PunchTopViz(state: SamplerState, modifier: Modifier) {
+    val tick = rememberTick(40)
+    val shape = RoundedCornerShape(10.dp)
+    val memo = remember { floatArrayOf(-1f, 0f) }
+    var active = -1
+    for (k in 0 until 12) if (state.punchActive[k]) active = k
+    Box(modifier.clip(shape).background(Bg, shape).border(1.dp, Line, shape).clickable { state.goTab(TAB_PUNCH) }) {
+        Canvas(Modifier.fillMaxSize()) {
+            tick.intValue
+            val w = size.width
+            val h = size.height
+            var act = -1
+            for (k in 0 until 12) if (state.punchActive[k]) act = k
+            val now = nowSec()
+            if (act.toFloat() != memo[0]) {
+                memo[0] = act.toFloat()
+                memo[1] = now
+            }
+            val since = (now - memo[1]).coerceAtLeast(0f)
+            val bins = state.engine.spectrum.bins
+            val bw = w / bins.size
+            for (i in bins.indices) {
+                val bh = bins[i] * h * 0.8f
+                drawRect(Violet.copy(alpha = 0.22f), Offset(i * bw, h - bh), Size(bw * 0.8f, bh))
+            }
+            val scroll = if (act < 0) now * 0.9f else memo[1] * 0.9f
+            drawPunch(act, since, scroll, true, if (act < 0) Dim else Pink, Dim.copy(alpha = 0.4f))
+            val en = VizBus.energy()
+            if (en > 0.03f) {
+                drawRoundRect(
+                    Violet.copy(alpha = (en * 1.4f).coerceAtMost(0.85f)),
+                    Offset(1f, 1f),
+                    Size(w - 2f, h - 2f),
+                    CornerRadius(10.dp.toPx()),
+                    style = Stroke(2.dp.toPx()),
+                )
+            }
+        }
+        Text(
+            if (active >= 0) PunchFx.NAMES[active] else "punch-in",
+            fontSize = 9.sp,
+            color = if (active >= 0) Pink else Dim,
+            maxLines = 1,
+            modifier = Modifier.align(Alignment.TopStart).padding(start = 5.dp, top = 2.dp),
+        )
+    }
 }

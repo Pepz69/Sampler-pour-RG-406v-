@@ -78,8 +78,8 @@ import com.rg406v.sampler.audio.Param
 @Composable
 internal fun AppShell(state: SamplerState) {
     Column(
-        Modifier.fillMaxSize().padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxSize().padding(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         TopBar(state)
         LaunchedEffect(Unit) { VizBus.bins = state.engine.spectrum.bins }
@@ -109,7 +109,7 @@ private fun BottomNav(state: SamplerState, pager: PagerState) {
     val shape = RoundedCornerShape(14.dp)
     val cur = pager.currentPage
     Row(
-        Modifier.fillMaxWidth().height(52.dp).clip(shape).background(Module, shape).border(1.dp, Line, shape).padding(4.dp),
+        Modifier.fillMaxWidth().height(46.dp).clip(shape).background(Module, shape).border(1.dp, Line, shape).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         MODES.forEachIndexed { i, m ->
@@ -162,50 +162,42 @@ private fun TopBar(state: SamplerState) {
     val seq = state.seq
     val pad = state.pads[state.selectedPad]
     val n = state.selectedPad + 1
-    Column(
+    // une seule ligne : nom, gamme, transport, pattern, tempo, volume, rendu des punch-in, niveaux
+    Row(
         Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(Module, shape)
             .border(1.dp, Line, shape)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "rggg sampler · " + state.currentProject.ifBlank { "sans projet" },
-                    fontSize = 10.sp,
-                    color = Dim,
-                    letterSpacing = 1.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    if (state.recording) "● rec → pad $n"
-                    else "pad $n · " + pad.displayName,
-                    fontSize = 13.sp,
-                    color = if (state.recording) Pink else TextHi,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            val scale = state.engine.scale
-            Pill("♪ " + scale.display().take(9), scale.value > 0f, AccFx, hPad = 8) { state.goTab(TAB_PIANO) }
-            Pill(if (seq.playing) "■ stop" else "▶ play", seq.playing, AccSampler, hPad = 10) { state.seqToggle() }
-            Pill("● rec", seq.recArmed, AccFm, hPad = 10) { seq.recArmed = !seq.recArmed }
-            Knob(seq.bpm, AccFx, knobSize = 42.dp)
-            Knob(state.engine.master, AccFx, knobSize = 42.dp, showValue = false)
+        Column(Modifier.weight(0.9f)) {
+            Text(
+                state.currentProject.ifBlank { "sans projet" },
+                fontSize = 9.sp,
+                color = Dim,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                if (state.recording) "● rec → pad $n" else "pad $n · " + pad.displayName,
+                fontSize = 12.sp,
+                color = if (state.recording) Pink else TextHi,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("pattern", fontSize = 9.sp, color = Dim)
-            Row(Modifier.weight(0.9f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                for (i in 0 until 8) {
-                    Pill("${i + 1}", seq.current == i, AccSampler, Modifier.weight(1f), hPad = 0) { state.setPattern(i) }
-                }
-            }
-            Box(Modifier.weight(1.1f)) { MeterStrip(state) }
-        }
+        val scale = state.engine.scale
+        Pill(if (scale.value > 0f) "♪ " + scale.display().take(4) else "♪", scale.value > 0f, AccFx, hPad = 8) { state.goTab(TAB_PIANO) }
+        Pill(if (seq.playing) "■" else "▶", seq.playing, AccSampler, hPad = 12) { state.seqToggle() }
+        Pill("●", seq.recArmed, AccFm, hPad = 12) { seq.recArmed = !seq.recArmed }
+        Pill("P${seq.current + 1}", false, AccSampler, hPad = 8) { state.setPattern((seq.current + 1) % 8) }
+        Knob(seq.bpm, AccFx, knobSize = 34.dp, showName = false)
+        Knob(state.engine.master, AccFx, knobSize = 34.dp, showName = false, showValue = false)
+        PunchTopViz(state, Modifier.weight(1.4f).height(48.dp))
+        MeterMini(state, Modifier.weight(0.6f).height(48.dp))
     }
 }
 
@@ -271,8 +263,8 @@ private fun ModePage(state: SamplerState, m: Int, modifier: Modifier) {
     val tab = state.tabFor(m)
     val withStrip = tab == TAB_PAD || tab == TAB_PADFX || tab == TAB_SEQ || tab == TAB_PIANO
     Column(
-        modifier.clip(shape).background(Module, shape).border(1.dp, Line, shape).padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier.clip(shape).background(Module, shape).border(1.dp, Line, shape).padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         if (md.tabs.size > 1) SubTabs(state, md, tab)
         if (withStrip) PadStrip(state)
@@ -338,7 +330,7 @@ private fun SubTabs(state: SamplerState, md: ModeDef, curTab: Int) {
 
 /** Les 16 pads en miniature : choisir le pad édité et l'écouter, depuis n'importe quel écran. */
 @Composable
-private fun PadStrip(state: SamplerState) {
+internal fun PadStrip(state: SamplerState) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         for (i in 0 until 16) {
             val sel = state.selectedPad == i

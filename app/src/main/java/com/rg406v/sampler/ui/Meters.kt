@@ -400,3 +400,29 @@ private fun MotionSection(state: SamplerState, e: Effect) {
         }
     }
 }
+
+
+/** Niveaux compacts pour le bandeau du haut : sortie gauche/droite, voyant de saturation, charge. Toucher = effacer le voyant. */
+@Composable
+internal fun MeterMini(state: SamplerState, modifier: Modifier) {
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        modifier
+            .clip(shape)
+            .background(Bg, shape)
+            .border(1.dp, if (state.outClip) Hot else Line, shape)
+            .clickable { state.resetClip() }
+            .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            LevelBar(state.outL, state.holdL, Modifier.fillMaxWidth().height(7.dp))
+            LevelBar(state.outR, state.holdR, Modifier.fillMaxWidth().height(7.dp))
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Led(state.outClip)
+            Text("%.0f%%".format(state.cpu), fontSize = 10.sp, color = if (state.cpu > 80f) Hot else Dim, maxLines = 1)
+        }
+    }
+}
