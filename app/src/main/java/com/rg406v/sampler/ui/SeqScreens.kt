@@ -63,8 +63,8 @@ private fun TransportRow(state: SamplerState) {
         Pill(if (seq.playing) "■ stop" else "▶ play", seq.playing, AccSampler) { state.seqToggle() }
         Pill("● rec live", seq.recArmed, AccFm) { seq.recArmed = !seq.recArmed }
         Spacer(Modifier.weight(1f))
-        Knob(seq.bpm, AccFx, knobSize = 36.dp)
-        Knob(seq.swing, AccFx, knobSize = 36.dp)
+        Knob(seq.bpm, AccFx, knobSize = 48.dp)
+        Knob(seq.swing, AccFx, knobSize = 48.dp)
     }
 }
 
@@ -508,8 +508,8 @@ private fun ArpSection(state: SamplerState) {
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Knob(arp.octaves, AccGrain, knobSize = 40.dp)
-            Knob(arp.gate, AccGrain, knobSize = 40.dp)
+            Knob(arp.octaves, AccGrain, knobSize = 52.dp)
+            Knob(arp.gate, AccGrain, knobSize = 52.dp)
         }
     }
 }

@@ -221,9 +221,10 @@ internal fun AutoSection(state: SamplerState, e: Effect) {
                 Pill(t, e.autoRate.value.toInt() == i, AccGrain, hPad = 8) { e.autoRate.value = i.toFloat() }
             }
         }
+        LfoViz(state, e)
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Knob(e.autoDepth, AccFx, knobSize = 40.dp)
-            if (e.autoRate.value.toInt() >= 7) Knob(e.autoHz, AccFx, knobSize = 40.dp)
+            Knob(e.autoDepth, AccFx, knobSize = 52.dp)
+            if (e.autoRate.value.toInt() >= 7) Knob(e.autoHz, AccFx, knobSize = 52.dp)
         }
     }
 }

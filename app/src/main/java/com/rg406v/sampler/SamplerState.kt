@@ -119,6 +119,12 @@ class SamplerState(private val ctx: Context) {
 
     fun modeIndex(): Int = MODES.indexOfFirst { tab in it.tabs }.coerceAtLeast(0)
 
+    /** Onglet affiché dans la page du mode m (celui en cours pour le mode actif, sinon le dernier visité). */
+    fun tabFor(m: Int): Int {
+        val md = MODES[m.coerceIn(0, MODES.size - 1)]
+        return if (md === MODES[modeIndex()]) tab else md.tabs[modeSub[MODES.indexOf(md)].coerceIn(0, md.tabs.size - 1)]
+    }
+
     fun goMode(m: Int) {
         val cur = modeIndex()
         modeSub[cur] = MODES[cur].tabs.indexOf(tab).coerceAtLeast(0)

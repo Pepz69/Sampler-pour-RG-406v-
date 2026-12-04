@@ -24,7 +24,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -75,12 +80,74 @@ internal fun AppShell(state: SamplerState) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         TopBar(state)
-        Row(
-            Modifier.weight(1f).fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        LaunchedEffect(Unit) { VizBus.bins = state.engine.spectrum.bins }
+        val pager = rememberPagerState(initialPage = state.modeIndex(), pageCount = { MODES.size })
+        val cur = state.modeIndex()
+        // la manette, la barre du bas ou un geste changent le mode : le pager suit, et inversement
+        LaunchedEffect(cur) { if (pager.currentPage != cur) pager.animateScrollToPage(cur) }
+        LaunchedEffect(pager) {
+            snapshotFlow { pager.settledPage }.collect { if (it != state.modeIndex()) state.goMode(it) }
+        }
+        // pendant qu'un pad ou un punch-in est tenu, le glissement de page est suspendu (pas de changement involontaire)
+        val locked = state.padActive.any { it } || state.punchActive.any { it }
+        HorizontalPager(
+            state = pager,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            pageSpacing = 8.dp,
+            userScrollEnabled = !locked,
+            key = { it },
+        ) { page -> ModePage(state, page, Modifier.fillMaxSize()) }
+        BottomNav(state, pager)
+    }
+}
+
+/** Barre du bas : les 7 pages. Toucher un nom y va ; on peut aussi faire glisser l'écran de gauche à droite. */
+@Composable
+private fun BottomNav(state: SamplerState, pager: PagerState) {
+    val shape = RoundedCornerShape(14.dp)
+    val cur = pager.currentPage
+    Row(
+        Modifier.fillMaxWidth().height(52.dp).clip(shape).background(Module, shape).border(1.dp, Line, shape).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        MODES.forEachIndexed { i, m ->
+            val on = i == cur
+            val inner = RoundedCornerShape(10.dp)
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(inner)
+                    .then(
+                        if (on) Modifier.background(
+                            Brush.horizontalGradient(listOf(Violet.copy(alpha = 0.50f), Pink.copy(alpha = 0.50f))),
+                            inner,
+                        ) else Modifier.background(Bg, inner)
+                    )
+                    .border(1.dp, if (on) Violet else Line, inner)
+                    .clickable { state.goMode(i) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    m.label,
+                    fontSize = 12.sp,
+                    fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
+                    color = if (on) TextHi else Dim,
+                    maxLines = 1,
+                )
+            }
+        }
+        val sh = RoundedCornerShape(10.dp)
+        Box(
+            Modifier
+                .width(54.dp)
+                .fillMaxHeight()
+                .clip(sh)
+                .background(if (state.shiftHeld) Pink else Bg, sh)
+                .border(1.dp, Line, sh),
+            contentAlignment = Alignment.Center,
         ) {
-            ModeRail(state, Modifier.width(76.dp).fillMaxHeight())
-            Screen(state, Modifier.weight(1f).fillMaxHeight())
+            Text("SHIFT", fontSize = 10.sp, color = if (state.shiftHeld) Color.White else Dim)
         }
     }
 }
@@ -125,8 +192,8 @@ private fun TopBar(state: SamplerState) {
             Pill("♪ " + scale.display().take(9), scale.value > 0f, AccFx, hPad = 8) { state.goTab(TAB_PIANO) }
             Pill(if (seq.playing) "■ stop" else "▶ play", seq.playing, AccSampler, hPad = 10) { state.seqToggle() }
             Pill("● rec", seq.recArmed, AccFm, hPad = 10) { seq.recArmed = !seq.recArmed }
-            Knob(seq.bpm, AccFx, knobSize = 30.dp)
-            Knob(state.engine.master, AccFx, knobSize = 30.dp, showValue = false)
+            Knob(seq.bpm, AccFx, knobSize = 42.dp)
+            Knob(state.engine.master, AccFx, knobSize = 42.dp, showValue = false)
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("pattern", fontSize = 9.sp, color = Dim)
@@ -196,18 +263,19 @@ private fun ModeRail(state: SamplerState, modifier: Modifier) {
 // ------------------------------------------------------------------ écran central
 
 @Composable
-private fun Screen(state: SamplerState, modifier: Modifier) {
+private fun ModePage(state: SamplerState, m: Int, modifier: Modifier) {
     val shape = RoundedCornerShape(16.dp)
-    val md = MODES[state.modeIndex()]
-    val withStrip = state.tab == TAB_PAD || state.tab == TAB_PADFX || state.tab == TAB_SEQ || state.tab == TAB_PIANO
+    val md = MODES[m]
+    val tab = state.tabFor(m)
+    val withStrip = tab == TAB_PAD || tab == TAB_PADFX || tab == TAB_SEQ || tab == TAB_PIANO
     Column(
         modifier.clip(shape).background(Module, shape).border(1.dp, Line, shape).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (md.tabs.size > 1) SubTabs(state, md)
+        if (md.tabs.size > 1) SubTabs(state, md, tab)
         if (withStrip) PadStrip(state)
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (state.tab) {
+            when (tab) {
                 TAB_PADS -> PadsScreen(state)
                 TAB_PAD -> PadPanel(state)
                 TAB_SEQ -> SeqPanel(state)
@@ -223,12 +291,12 @@ private fun Screen(state: SamplerState, modifier: Modifier) {
 }
 
 @Composable
-private fun SubTabs(state: SamplerState, md: ModeDef) {
+private fun SubTabs(state: SamplerState, md: ModeDef, curTab: Int) {
     val outer = RoundedCornerShape(12.dp)
     Row(
         Modifier
             .fillMaxWidth()
-            .height(32.dp)
+            .height(44.dp)
             .clip(outer)
             .background(Bg, outer)
             .border(1.dp, Line, outer)
@@ -236,7 +304,7 @@ private fun SubTabs(state: SamplerState, md: ModeDef) {
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         md.tabs.forEachIndexed { k, t ->
-            val on = state.tab == t
+            val on = curTab == t
             val inner = RoundedCornerShape(9.dp)
             val label = when (t) {
                 TAB_FX -> "fx master"
@@ -260,7 +328,7 @@ private fun SubTabs(state: SamplerState, md: ModeDef) {
                     .clickable { state.goTab(t) },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, fontSize = 11.sp, color = if (on) TextHi else Dim, maxLines = 1)
+                Text(label, fontSize = 13.sp, color = if (on) TextHi else Dim, maxLines = 1)
             }
         }
     }
@@ -277,7 +345,7 @@ private fun PadStrip(state: SamplerState) {
             Box(
                 Modifier
                     .weight(1f)
-                    .height(26.dp)
+                    .height(38.dp)
                     .clip(shape)
                     .background(if (act) Violet else if (sel) ModuleHi else Bg, shape)
                     .border(if (sel) 1.5.dp else 1.dp, if (sel) Cyan else Line, shape)
@@ -291,7 +359,7 @@ private fun PadStrip(state: SamplerState) {
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Text("${i + 1}", fontSize = 9.sp, color = if (sel || act) TextHi else Dim, maxLines = 1)
+                Text("${i + 1}", fontSize = 12.sp, color = if (sel || act) TextHi else Dim, maxLines = 1)
             }
         }
     }
@@ -318,8 +386,8 @@ private fun PadsScreen(state: SamplerState) {
                 overflow = TextOverflow.Ellipsis,
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                Knob(pad.volume, AccSampler, knobSize = 40.dp)
-                Knob(pad.pitch, AccGrain, knobSize = 40.dp)
+                Knob(pad.volume, AccSampler, knobSize = 52.dp)
+                Knob(pad.pitch, AccGrain, knobSize = 52.dp)
             }
             SectionTitle("aller à")
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {

@@ -465,7 +465,7 @@ internal fun EditSection(state: SamplerState, pad: PadParams, mode: Int) {
 
 @Composable
 internal fun SectionTitle(text: String) {
-    Text(text, fontSize = 10.sp, color = Dim, letterSpacing = 1.sp, modifier = Modifier.padding(top = 2.dp))
+    Text(text, fontSize = 11.sp, color = Dim, letterSpacing = 1.sp, modifier = Modifier.padding(top = 6.dp))
 }
 
 @Composable
@@ -473,7 +473,7 @@ internal fun EditBtn(text: String, modifier: Modifier, enabled: Boolean = true, 
     val shape = RoundedCornerShape(10.dp)
     Box(
         modifier
-            .height(32.dp)
+            .height(44.dp)
             .clip(shape)
             .background(Bg, shape)
             .border(1.dp, Line, shape)
@@ -483,7 +483,7 @@ internal fun EditBtn(text: String, modifier: Modifier, enabled: Boolean = true, 
     ) {
         Text(
             text,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             color = if (enabled) TextHi else Dim.copy(alpha = 0.5f),
@@ -498,13 +498,13 @@ internal fun Pill(
     on: Boolean,
     acc: Accent,
     modifier: Modifier = Modifier,
-    hPad: Int = 12,
+    hPad: Int = 14,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(50)
     Box(
         modifier
-            .height(28.dp)
+            .height(38.dp)
             .clip(shape)
             .then(
                 if (on) Modifier
@@ -519,7 +519,7 @@ internal fun Pill(
             .padding(horizontal = hPad.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, fontSize = 11.sp, maxLines = 1, color = if (on) TextHi else Dim)
+        Text(text, fontSize = 12.sp, maxLines = 1, color = if (on) TextHi else Dim)
     }
 }
 
@@ -534,7 +534,7 @@ internal fun Waveform(pad: PadParams, grain: Boolean, acc: Accent) {
     Canvas(
         Modifier
             .fillMaxWidth()
-            .height(60.dp)
+            .height(92.dp)
             .clip(shape)
             .background(Bg, shape)
             .border(1.dp, Line, shape)
@@ -616,27 +616,32 @@ internal fun Knob(
     p: Param,
     acc: Accent,
     modifier: Modifier = Modifier,
-    knobSize: Dp = 44.dp,
+    knobSize: Dp = 58.dp,
     showValue: Boolean = true,
 ) {
     val drag = remember { floatArrayOf(0f) }
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Canvas(
-            Modifier
-                .size(knobSize)
-                .pointerInput(p) { detectTapGestures(onDoubleTap = { p.value = p.defaultValue }) }
-                .pointerInput(p) {
-                    detectVerticalDragGestures(
-                        onDragStart = { drag[0] = p.norm },
-                        onVerticalDrag = { change, dy ->
-                            change.consume()
-                            drag[0] = (drag[0] - dy / 220f).coerceIn(0f, 1f)
-                            p.norm = drag[0]
-                        },
-                    )
-                }
-        ) {
-            val stroke = 4.dp.toPx()
+    // les réglages automatisables animent un anneau ambre : la valeur réellement entendue
+    val tick = if (p.autoable) rememberTick(50) else null
+    // toute la zone (bouton + nom + valeur) se saisit au doigt ; glisser vers le haut augmente
+    Column(
+        modifier
+            .pointerInput(p) { detectTapGestures(onDoubleTap = { p.value = p.defaultValue }) }
+            .pointerInput(p) {
+                detectVerticalDragGestures(
+                    onDragStart = { drag[0] = p.norm },
+                    onVerticalDrag = { change, dy ->
+                        change.consume()
+                        drag[0] = (drag[0] - dy / 170f).coerceIn(0f, 1f)
+                        p.norm = drag[0]
+                    },
+                )
+            }
+            .padding(vertical = 3.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Canvas(Modifier.size(knobSize)) {
+            tick?.intValue
+            val stroke = (knobSize.value * 0.09f).dp.toPx()
             val d = this.size.minDimension - stroke
             val tl = Offset(stroke / 2f, stroke / 2f)
             val arcSize = Size(d, d)
@@ -664,29 +669,51 @@ internal fun Knob(
                     style = Stroke(stroke, cap = StrokeCap.Round),
                 )
             }
+            if (p.modulated) {
+                val ne = p.effNorm()
+                val inset = stroke * 1.9f
+                val d2 = d - inset * 2f
+                if (d2 > 4f) {
+                    val tl2 = Offset(stroke / 2f + inset, stroke / 2f + inset)
+                    drawArc(
+                        color = Amber.copy(alpha = 0.85f),
+                        startAngle = 135f + 270f * min(n, ne),
+                        sweepAngle = 270f * abs(ne - n),
+                        useCenter = false,
+                        topLeft = tl2,
+                        size = Size(d2, d2),
+                        style = Stroke(stroke * 0.55f, cap = StrokeCap.Round),
+                    )
+                    val a2 = (135f + 270f * ne) * (PI.toFloat() / 180f)
+                    val r2 = d2 / 2f
+                    val dotC = Offset(this.size.width / 2f + r2 * cos(a2), this.size.height / 2f + r2 * sin(a2))
+                    drawCircle(Amber.copy(alpha = 0.30f), stroke * 1.7f, dotC)
+                    drawCircle(Amber, stroke * 0.8f, dotC)
+                }
+            }
             val ang = (135f + 270f * n) * (PI.toFloat() / 180f)
             val r = d / 2f
             val c = Offset(this.size.width / 2f, this.size.height / 2f)
-            drawCircle(Color.White, 2.5.dp.toPx(), Offset(c.x + r * cos(ang), c.y + r * sin(ang)))
+            drawCircle(Color.White, (knobSize.value * 0.075f).dp.toPx(), Offset(c.x + r * cos(ang), c.y + r * sin(ang)))
         }
         Text(
             p.name.lowercase(),
-            fontSize = 9.sp,
+            fontSize = 11.sp,
             color = Dim,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
-            modifier = Modifier.widthIn(max = 56.dp),
+            modifier = Modifier.widthIn(max = 82.dp),
         )
         if (showValue) {
             Text(
                 p.display().lowercase(),
-                fontSize = 10.sp,
+                fontSize = 12.sp,
                 color = TextHi,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.widthIn(max = 56.dp),
+                modifier = Modifier.widthIn(max = 82.dp),
             )
         }
     }

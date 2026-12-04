@@ -313,9 +313,10 @@ internal fun PunchPanel(state: SamplerState) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("effets punch-in", fontSize = 16.sp, fontWeight = FontWeight.Light, modifier = Modifier.weight(1f))
             Pill("■ tout couper", false, AccFm) { state.panic() }
-            Knob(state.engine.punch.mix, AccFx, knobSize = 36.dp)
+            Knob(state.engine.punch.mix, AccFx, knobSize = 48.dp)
         }
         Text("maintiens un bouton pour appliquer l'effet à tout le son, relâche pour revenir.", fontSize = 10.sp, color = Dim)
+        PunchViz(state)
         for (row in 0 until 4) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (c in 0 until 3) {
@@ -325,7 +326,7 @@ internal fun PunchPanel(state: SamplerState) {
                     Box(
                         Modifier
                             .weight(1f)
-                            .height(56.dp)
+                            .height(92.dp)
                             .drawBehind {
                                 if (on) drawRoundRect(
                                     Pink.copy(alpha = 0.22f),
@@ -350,7 +351,10 @@ internal fun PunchPanel(state: SamplerState) {
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(PunchFx.NAMES[k], fontSize = 12.sp, color = if (on) Color.White else TextHi, textAlign = TextAlign.Center)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            PunchGlyph(k, on, Modifier.fillMaxWidth(0.78f).height(34.dp))
+                            Text(PunchFx.NAMES[k], fontSize = 13.sp, color = if (on) Color.White else TextHi, textAlign = TextAlign.Center)
+                        }
                     }
                 }
             }
@@ -490,7 +494,7 @@ internal fun AudioPanel(state: SamplerState) {
 
         SectionTitle("entrée micro")
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Knob(state.inGain, AccFm, knobSize = 40.dp)
+            Knob(state.inGain, AccFm, knobSize = 52.dp)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
                 Pill(if (state.inMonitor) "écoute du niveau : on" else "écoute du niveau : off", state.inMonitor, AccFm) { state.toggleMonitor() }
                 Text("le niveau d'entrée (in) s'affiche en haut ; le voyant rouge s'allume en cas de saturation.", fontSize = 10.sp, color = Dim)

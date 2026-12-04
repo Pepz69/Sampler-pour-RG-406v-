@@ -36,6 +36,15 @@ class Param(
             return if (o.isNaN()) raw else o
         }
 
+    /** Vrai quand l'automation (LFO ou mouvement enregistré) pilote ce réglage en ce moment. */
+    val modulated: Boolean get() = modDelta != 0f || !ovr.isNaN()
+
+    /** Position normalisée 0..1 de la valeur réellement entendue (réglage + automation). */
+    fun effNorm(): Float {
+        val v = eff
+        return if (log) (ln(v / min) / ln(max / min)).coerceIn(0f, 1f) else ((v - min) / (max - min)).coerceIn(0f, 1f)
+    }
+
     fun setMod(delta: Float) {
         modDelta = delta
         if (delta == 0f) return

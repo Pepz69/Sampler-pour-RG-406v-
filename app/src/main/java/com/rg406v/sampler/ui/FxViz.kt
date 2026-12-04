@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -45,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
@@ -70,6 +72,7 @@ import kotlin.math.abs
 import kotlin.math.atan
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.log10
 import kotlin.math.max
@@ -87,6 +90,52 @@ import kotlin.math.tanh
 
 private const val TWO_PI_F = (2.0 * PI).toFloat()
 
+/** Spectre du son en direct, partagé par tous les graphiques pour les faire réagir à la musique. */
+internal object VizBus {
+    @Volatile var bins: FloatArray? = null
+    fun energy(): Float {
+        val b = bins ?: return 0f
+        var sum = 0f
+        for (v in b) sum += v
+        return (sum / b.size * 1.6f).coerceIn(0f, 1f)
+    }
+}
+
+/** Trait lumineux : trois passes de plus en plus larges et transparentes autour du trait net. */
+private fun DrawScope.glowPath(p: Path, c: Color, w: Float = 2.dp.toPx()) {
+    drawPath(p, c.copy(alpha = 0.10f), style = Stroke(w * 5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawPath(p, c.copy(alpha = 0.22f), style = Stroke(w * 2.5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawPath(p, c, style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round))
+}
+
+/** Une bande lumineuse qui balaie le graphique de gauche à droite, comme un scanner. */
+private fun DrawScope.scanLine(col: Color, period: Float = 2.6f) {
+    val x = ((nowSec() % period) / period) * (size.width + 80.dp.toPx()) - 40.dp.toPx()
+    val bw = 40.dp.toPx()
+    drawRect(
+        Brush.horizontalGradient(listOf(Color.Transparent, col.copy(alpha = 0.28f), Color.Transparent), startX = x - bw, endX = x + bw),
+        Offset(x - bw, 0f),
+        Size(bw * 2f, size.height),
+    )
+    drawLine(col.copy(alpha = 0.7f), Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.dp.toPx())
+}
+
+/** Point situé à la fraction f (0..1) de la longueur d'une ligne brisée. */
+private fun pointAlong(pts: List<Offset>, f: Float): Offset {
+    var total = 0f
+    for (i in 1 until pts.size) total += (pts[i] - pts[i - 1]).getDistance()
+    var left = f.coerceIn(0f, 1f) * total
+    for (i in 1 until pts.size) {
+        val seg = (pts[i] - pts[i - 1]).getDistance()
+        if (left <= seg || i == pts.size - 1) {
+            val t = if (seg > 0f) (left / seg).coerceIn(0f, 1f) else 0f
+            return Offset(pts[i - 1].x + (pts[i].x - pts[i - 1].x) * t, pts[i - 1].y + (pts[i].y - pts[i - 1].y) * t)
+        }
+        left -= seg
+    }
+    return pts.last()
+}
+
 /** Vrai quand le graphique est affiché en plein écran. */
 internal val LocalVizFull = compositionLocalOf { false }
 
@@ -103,7 +152,7 @@ internal object VizFull {
  */
 @Composable
 private fun VizCanvas(
-    live: Boolean = false,
+    live: Boolean = true,
     height: Dp = 96.dp,
     handle: (() -> Offset?)? = null,
     onTouch: ((Float, Float, Boolean) -> Unit)? = null,
@@ -113,7 +162,7 @@ private fun VizCanvas(
     val shape = RoundedCornerShape(12.dp)
     val full = LocalVizFull.current
     val cfg = LocalConfiguration.current
-    val hh = if (full) (height * 2.4f).coerceAtMost((cfg.screenHeightDp * 0.55f).dp) else height
+    val hh = if (full) (height * 2.6f).coerceAtMost((cfg.screenHeightDp * 0.58f).dp) else height * 1.35f
     val touch = rememberUpdatedState(onTouch)
     Canvas(
         Modifier
@@ -142,6 +191,19 @@ private fun VizCanvas(
     ) {
         if (live) tick.intValue
         draw()
+        if (live) {
+            // la bordure s'allume avec l'énergie du son en direct
+            val en = VizBus.energy()
+            if (en > 0.03f) {
+                drawRoundRect(
+                    Violet.copy(alpha = (en * 1.4f).coerceAtMost(0.85f)),
+                    Offset(1f, 1f),
+                    Size(size.width - 2f, size.height - 2f),
+                    CornerRadius(12.dp.toPx()),
+                    style = Stroke(2.dp.toPx()),
+                )
+            }
+        }
         val hd = handle?.invoke()
         if (hd != null) {
             val cx = hd.x.coerceIn(0f, 1f) * size.width
@@ -149,9 +211,9 @@ private fun VizCanvas(
             val dash = PathEffect.dashPathEffect(floatArrayOf(4f, 6f))
             drawLine(Color.White.copy(alpha = 0.25f), Offset(cx, 0f), Offset(cx, size.height), strokeWidth = 1f, pathEffect = dash)
             drawLine(Color.White.copy(alpha = 0.25f), Offset(0f, cy), Offset(size.width, cy), strokeWidth = 1f, pathEffect = dash)
-            drawCircle(Color.White.copy(alpha = 0.18f), 14.dp.toPx(), Offset(cx, cy))
-            drawCircle(Color.White, 7.dp.toPx(), Offset(cx, cy), style = Stroke(2.dp.toPx()))
-            drawCircle(Pink, 3.5.dp.toPx(), Offset(cx, cy))
+            drawCircle(Color.White.copy(alpha = 0.18f), 22.dp.toPx(), Offset(cx, cy))
+            drawCircle(Color.White, 11.dp.toPx(), Offset(cx, cy), style = Stroke(2.5.dp.toPx()))
+            drawCircle(Pink, 5.5.dp.toPx(), Offset(cx, cy))
         }
     }
 }
@@ -170,7 +232,7 @@ private fun Vizable(knobs: List<Param>, body: @Composable () -> Unit) {
             Modifier
                 .align(Alignment.TopEnd)
                 .padding(6.dp)
-                .size(28.dp)
+                .size(40.dp)
                 .clip(sh)
                 .background(Bg.copy(alpha = 0.75f), sh)
                 .border(1.dp, Line, sh)
@@ -179,7 +241,7 @@ private fun Vizable(knobs: List<Param>, body: @Composable () -> Unit) {
                     VizFull.content = { body() }
                 },
             contentAlignment = Alignment.Center,
-        ) { Text("⤢", fontSize = 15.sp, color = TextHi) }
+        ) { Text("⤢", fontSize = 20.sp, color = TextHi) }
     }
 }
 
@@ -204,7 +266,7 @@ internal fun VizFullscreen() {
                 if (ks.isNotEmpty()) {
                     Text("réglages · ou touche directement le graphique", fontSize = 10.sp, color = Dim)
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
-                        ks.forEach { k -> Box(Modifier.width(66.dp)) { Knob(k, AccFx) } }
+                        ks.forEach { k -> Box(Modifier.width(84.dp)) { Knob(k, AccFx, knobSize = 64.dp) } }
                     }
                 }
             }
@@ -218,7 +280,7 @@ private fun freqN(f: Float): Float = (ln(f.coerceIn(20f, 20000f) / 20f) / ln(100
 
 @Composable
 private fun VizCaption(text: String) {
-    Text(text, fontSize = 9.sp, color = Dim)
+    Text(text, fontSize = 10.sp, color = Dim)
 }
 
 private fun nowSec(): Float = (System.nanoTime() / 1_000_000L % 1_000_000L) / 1000f
@@ -312,7 +374,8 @@ private fun FilterViz(state: SamplerState, f: FilterFx) {
         }
         val fill = curvePath(pts, -48f, 24f, true)
         drawPath(fill, Brush.verticalGradient(listOf(Pink.copy(alpha = 0.35f), Color.Transparent)))
-        drawPath(curvePath(pts, -48f, 24f, false), Color.White, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+        glowPath(curvePath(pts, -48f, 24f, false), Color.White)
+        scanLine(Cyan)
         val x = freqX(fc, w)
         drawLine(Pink, Offset(x, 0f), Offset(x, h), strokeWidth = 1.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
     }
@@ -395,7 +458,8 @@ private fun FilterverseViz(state: SamplerState, f: FilterverseFx) {
         val xb = freqX((base * 2f.pow(dep * 3f)).coerceIn(20f, 19000f), w)
         drawRect(Amber.copy(alpha = 0.10f), Offset(xa, 0f), Size((xb - xa).coerceAtLeast(1f), h))
         drawPath(curvePath(pts, -48f, 24f, true), Brush.verticalGradient(listOf(Pink.copy(alpha = 0.35f), Color.Transparent)))
-        drawPath(curvePath(pts, -48f, 24f, false), Color.White, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+        glowPath(curvePath(pts, -48f, 24f, false), Color.White)
+        scanLine(Cyan)
         val x = freqX(fcNow, w)
         drawLine(Pink, Offset(x, 0f), Offset(x, h), strokeWidth = 1.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
         // petit LFO en haut à droite
@@ -451,7 +515,14 @@ private fun DistortionViz(d: DistortionFx) {
             val py = cy - r * y.coerceIn(-1f, 1f)
             if (i == 0) tp.moveTo(px, py) else tp.lineTo(px, py)
         }
-        drawPath(tp, Pink, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+        glowPath(tp, Pink)
+        // un point suit le signal d'entrée sur la courbe : on voit où il est écrasé
+        val tIn = nowSec()
+        val xin = sin(TWO_PI_F * tIn * 0.45f)
+        val yout = tanh(xin * gain).coerceIn(-1f, 1f)
+        drawLine(Pink.copy(alpha = 0.35f), Offset(cx + r * xin, cy), Offset(cx + r * xin, cy - r * yout), strokeWidth = 1.dp.toPx())
+        drawCircle(Pink.copy(alpha = 0.3f), 10.dp.toPx(), Offset(cx + r * xin, cy - r * yout))
+        drawCircle(Color.White, 4.dp.toPx(), Offset(cx + r * xin, cy - r * yout))
         // sinus avant / après (droite)
         val x0 = half + 18.dp.toPx()
         val ww = w - x0 - 6.dp.toPx()
@@ -460,7 +531,7 @@ private fun DistortionViz(d: DistortionFx) {
         val mx = d.mix.value
         for (i in 0..120) {
             val q = i / 120f
-            val s = sin(TWO_PI_F * 2f * q)
+            val s = sin(TWO_PI_F * (2f * q - nowSec() * 0.45f))
             val y = tanh(s * gain)
             val o = s * (1f - mx) + y * mx
             val px = x0 + ww * q
@@ -473,7 +544,7 @@ private fun DistortionViz(d: DistortionFx) {
             }
         }
         drawPath(a, Dim.copy(alpha = 0.6f), style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f))))
-        drawPath(b, Color.White, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+        glowPath(b, Color.White)
     }
     VizCaption("gauche : courbe de saturation · droite : sinus avant (pointillé) et après")
 }
@@ -497,7 +568,7 @@ private fun CrusherViz(c: BitcrusherFx) {
         val amp = h * 0.38f
         val cy = h / 2f
         for (i in 0 until n) {
-            val s = sin(TWO_PI_F * 1.5f * i / n) * 0.9f
+            val s = sin(TWO_PI_F * (1.5f * i / n - nowSec() * 0.35f)) * 0.9f
             if (i % ds == 0) held = (s * levels).roundToInt() / levels
             val o = s * (1f - mx) + held * mx
             val x = w * i / (n - 1f)
@@ -518,7 +589,7 @@ private fun CrusherViz(c: BitcrusherFx) {
             }
         }
         drawPath(ghost, Dim.copy(alpha = 0.6f), style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f))))
-        drawPath(out, Amber, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+        glowPath(out, Amber)
     }
     VizCaption("sinus d'origine (pointillé) et sinus écrasé : plus de marches = moins de bits, paliers larges = downsample")
 }
@@ -549,8 +620,8 @@ private fun ChorusViz(c: ChorusFx) {
             if (i == 0) { p1.moveTo(x, y1); p2.moveTo(x, y2) } else { p1.lineTo(x, y1); p2.lineTo(x, y2) }
         }
         drawLine(Line, Offset(0f, h / 2f), Offset(w, h / 2f), strokeWidth = 1f)
-        drawPath(p1, Cyan, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
-        drawPath(p2, Pink, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+        glowPath(p1, Cyan)
+        glowPath(p2, Pink)
         // zone entre les deux voix = épaisseur
         val vNow = sin(TWO_PI_F * (-t * rate))
         val a = h * (0.5f - 0.38f * dep * vNow)
@@ -580,8 +651,11 @@ private fun DelayViz(d: DelayFx) {
             val x = pad + ww * (s * 1000f / totalMs)
             drawLine(Line, Offset(x, 0f), Offset(x, h), strokeWidth = 1f)
         }
-        // son direct
-        drawRect(Color.White, Offset(pad, h * 0.1f), Size(4.dp.toPx(), h * 0.8f))
+        // une impulsion part du son direct et allume chaque écho au passage
+        val pp = (nowSec() * 900f) % (totalMs * 1.15f)
+        drawRect(Color.White.copy(alpha = 0.6f + 0.4f * exp(-pp / 120f)), Offset(pad, h * 0.1f), Size(4.dp.toPx(), h * 0.8f))
+        drawCircle(Cyan, 5.dp.toPx(), Offset(pad + ww * (pp / totalMs).coerceAtMost(1f), h * 0.96f))
+        drawCircle(Cyan.copy(alpha = 0.3f), 11.dp.toPx(), Offset(pad + ww * (pp / totalMs).coerceAtMost(1f), h * 0.96f))
         var amp = mix
         var t = time
         var n = 0
@@ -593,6 +667,8 @@ private fun DelayViz(d: DelayFx) {
                 Offset(x, h - bh - h * 0.1f),
                 Size(4.dp.toPx(), bh),
             )
+            val lit = if (pp >= t) exp(-(pp - t) / 200f) else 0f
+            if (lit > 0.02f) drawRect(Color.White.copy(alpha = lit * 0.7f), Offset(x, h - bh - h * 0.1f), Size(4.dp.toPx(), bh))
             amp *= fb
             t += time
             n++
@@ -638,6 +714,7 @@ private fun ReverbViz(r: ReverbFx) {
         )
         drawPath(env, Brush.verticalGradient(listOf(tint.copy(alpha = 0.55f), Color.Transparent)))
         // grains de la queue (densité qui monte)
+        val ppT = (nowSec() * 1.1f) % (maxT * 1.2f)
         var seed = 12345
         for (i in 0 until 90) {
             seed = seed * 1103515245 + 12345
@@ -647,8 +724,13 @@ private fun ReverbViz(r: ReverbFx) {
             val x = pad + ww * (i / 90f)
             val bh = h * 0.8f * a * (0.3f + 0.7f * rnd)
             drawLine(tint.copy(alpha = 0.8f), Offset(x, base), Offset(x, base - bh), strokeWidth = 1.5f)
+            val lit = if (ppT >= tt) exp(-(ppT - tt) * 2.2f) else 0f
+            if (lit > 0.03f) drawLine(Color.White.copy(alpha = lit * 0.9f), Offset(x, base), Offset(x, base - bh), strokeWidth = 2.5f)
         }
-        drawLine(Color.White, Offset(pad, base), Offset(pad, base - h * 0.85f), strokeWidth = 3f)
+        drawLine(Color.White.copy(alpha = 0.55f + 0.45f * exp(-ppT * 3f)), Offset(pad, base), Offset(pad, base - h * 0.85f), strokeWidth = 3f)
+        val xp = pad + ww * (ppT / maxT).coerceAtMost(1f)
+        drawCircle(Cyan.copy(alpha = 0.35f), 10.dp.toPx(), Offset(xp, base))
+        drawCircle(Cyan, 4.dp.toPx(), Offset(xp, base))
         // repère RT60
         val xr = pad + ww * (rt60 / maxT).coerceIn(0f, 1f)
         drawLine(Pink, Offset(xr, 0f), Offset(xr, h), strokeWidth = 1.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
@@ -690,7 +772,7 @@ private fun ManipulatorViz(m: ManipulatorFx) {
             for (hh in 1..10) {
                 val f = f0 * hh * cur
                 if (f > 20000f) continue
-                val a = (1f / hh) * h * 0.75f * gain
+                val a = (1f / hh) * h * 0.75f * gain * (1f + 0.07f * sin(nowSec() * 3f + hh * 0.8f + rep))
                 val x = freqX(f, w)
                 val col = if (rep == 0) Pink else Violet
                 drawRect(col.copy(alpha = 0.9f - rep * 0.12f), Offset(x - 2f, base - a), Size(4f, a))
@@ -709,6 +791,9 @@ private fun ManipulatorViz(m: ManipulatorFx) {
         val y = h * 0.14f
         drawLine(Amber, Offset(xa, y), Offset(xb, y), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
         drawCircle(Amber, 4.dp.toPx(), Offset(xb, y))
+        val tq = (nowSec() * 0.6f) % 1f
+        drawCircle(Color.White.copy(alpha = 0.35f), 9.dp.toPx(), Offset(xa + (xb - xa) * tq, y))
+        drawCircle(Color.White, 3.dp.toPx(), Offset(xa + (xb - xa) * tq, y))
     }
     VizCaption("gris = harmoniques d'origine · rose = transposés · violet = répétitions du retour · flèche = décalage")
 }
@@ -742,7 +827,13 @@ private fun CompressorViz(c: CompressorFx) {
             val Y = py(y)
             if (i == 0) p.moveTo(X, Y) else p.lineTo(X, Y)
         }
-        drawPath(p, Color.White, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+        glowPath(p, Color.White)
+        // niveau d'entrée qui monte et descend : on voit où il tombe sur la courbe
+        val inDb = -24f + 20f * sin(nowSec() * 1.7f)
+        val outDb = (if (inDb < th) inDb else th + (inDb - th) / ratio) + mk
+        drawLine(Pink.copy(alpha = 0.35f), Offset(px(inDb), oy), Offset(px(inDb), py(outDb)), strokeWidth = 1.dp.toPx())
+        drawCircle(Pink.copy(alpha = 0.3f), 10.dp.toPx(), Offset(px(inDb), py(outDb)))
+        drawCircle(Color.White, 4.dp.toPx(), Offset(px(inDb), py(outDb)))
         // sinus avant / après compression (à droite)
         val x0 = ox + side + 16.dp.toPx()
         val ww = w - x0 - 6.dp.toPx()
@@ -754,7 +845,7 @@ private fun CompressorViz(c: CompressorFx) {
         for (i in 0..100) {
             val q = i / 100f
             val env = 0.25f + 0.75f * (1f - q)
-            val s = sin(TWO_PI_F * 6f * q) * env
+            val s = sin(TWO_PI_F * (6f * q - nowSec() * 0.8f)) * env * (0.75f + 0.25f * sin(nowSec() * 2f))
             val gr = if (db(abs(s)) > th) grLin else 1f
             val x = x0 + ww * q
             if (i == 0) { a.moveTo(x, cy - amp * s); b.moveTo(x, cy - amp * s * gr) } else { a.lineTo(x, cy - amp * s); b.lineTo(x, cy - amp * s * gr) }
@@ -870,7 +961,7 @@ private fun FmVizBody(pad: PadParams) {
         }
         drawPath(ghost, Dim.copy(alpha = 0.5f), style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 6f))))
         drawPath(mod, Cyan.copy(alpha = 0.55f), style = Stroke(1.dp.toPx()))
-        drawPath(out, Pink, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+        glowPath(out, Pink)
         // jauge d'index
         val gw = w * 0.2f
         drawRect(TrackCol, Offset(8.dp.toPx(), h - 10.dp.toPx()), Size(gw, 4.dp.toPx()))
@@ -928,7 +1019,7 @@ private fun WavetableVizBody(pad: PadParams) {
                 if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
             }
             val nearest = abs(fIdx / (frames - 1f) - pos) < 0.5f / (shown - 1f)
-            drawPath(p, if (nearest) Pink else Violet.copy(alpha = 0.25f + 0.5f * (1f - k / shown.toFloat())), style = Stroke(if (nearest) 2.5.dp.toPx() else 1.dp.toPx()))
+            drawPath(p, if (nearest) Pink else lerpC(Cyan, Violet, k / shown.toFloat()).copy(alpha = 0.3f + 0.5f * (1f - k / shown.toFloat())), style = Stroke(if (nearest) (2.6f + 1.2f * sin(nowSec() * 5f)).dp.toPx() else 1.dp.toPx()))
         }
         // courbe interpolée exacte jouée maintenant (en blanc, devant)
         val fp = pos * (frames - 1)
@@ -1025,12 +1116,25 @@ private fun EnvelopeVizBody(pad: PadParams) {
         fill.lineTo(pad4, botY)
         fill.close()
         drawPath(fill, Brush.verticalGradient(listOf(Violet.copy(alpha = 0.35f), Color.Transparent)))
-        drawPath(p, Color.White, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+        glowPath(p, Color.White)
         for (x in floatArrayOf(x1, x2, x3)) drawLine(Line, Offset(x, topY), Offset(x, botY), strokeWidth = 1f)
         // poignées
         for (pt in listOf(Offset(x1, topY), Offset(x2, sy), Offset(x4, botY))) {
-            drawCircle(Color.White, 7.dp.toPx(), pt, style = Stroke(2.dp.toPx()))
-            drawCircle(Pink, 3.5.dp.toPx(), pt)
+            drawCircle(Color.White, 11.dp.toPx(), pt, style = Stroke(2.5.dp.toPx()))
+            drawCircle(Pink, 5.5.dp.toPx(), pt)
+        }
+        // une note virtuelle parcourt l'enveloppe : attaque, decay, sustain, release, puis repos
+        val cyc = (nowSec() % 3.4f) / 3.4f
+        val prog = (cyc / 0.8f).coerceAtMost(1f)
+        val track = listOf(Offset(pad4, botY), Offset(x1, topY), Offset(x2, sy), Offset(x3, sy), Offset(x4, botY))
+        if (cyc < 0.85f) {
+            for (k in 1..6) {
+                val pk = pointAlong(track, (prog - k * 0.025f).coerceAtLeast(0f))
+                drawCircle(Amber.copy(alpha = 0.30f - k * 0.04f), (7 - k).dp.toPx(), pk)
+            }
+            val head = pointAlong(track, prog)
+            drawCircle(Amber.copy(alpha = 0.35f), 12.dp.toPx(), head)
+            drawCircle(Color.White, 4.5.dp.toPx(), head)
         }
     }
 }
@@ -1112,6 +1216,7 @@ private fun EditVizBody(state: SamplerState, pad: PadParams, acc: Accent) {
         for (c in 0 until cols) pk = max(pk, max(maxs[c], -mins[c]))
         val ypk = cy - pk * h * 0.46f
         drawLine(Amber.copy(alpha = 0.6f), Offset(0f, ypk), Offset(w, ypk), strokeWidth = 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 6f)))
+        scanLine(Cyan, 3.2f)
         // découpes
         for (i in 1 until slices) {
             val x = w * i / slices
@@ -1132,6 +1237,7 @@ private fun EditVizBody(state: SamplerState, pad: PadParams, acc: Accent) {
         value = withContext(Dispatchers.Default) { spectrogram(data, s.sampleRate, a, b, SG_T, SG_B) }
     }
     VizCanvas(
+        live = false,
         height = 86.dp,
         handle = { Offset(state.slices.norm, 0.5f) },
         onTouch = { x, _, _ -> state.slices.norm = x },
@@ -1163,6 +1269,7 @@ private fun EditVizBody(state: SamplerState, pad: PadParams, acc: Accent) {
     val dur = (b - a) / s.sampleRate.toFloat()
     val grabSt = remember { intArrayOf(0) }
     VizCanvas(
+        live = false,
         height = 58.dp,
         onTouch = { x, y, start ->
             if (start) grabSt[0] = if (y < 0.62f) 0 else 1
@@ -1242,4 +1349,206 @@ private fun spectrogram(d: FloatArray, sr: Int, a: Int, b: Int, tN: Int, bN: Int
         out[i] = ((dbv + 60f) / 60f).coerceIn(0f, 1f)
     }
     return out
+}
+
+// ------------------------------------------------------------------ punch-in
+
+/** Signal de démonstration (en temps de croches) : des attaques qui retombent, pour qu'on voie ce que fait l'effet. */
+private fun punchSig(b: Float): Float {
+    val fr = b - floor(b)
+    val env = 0.15f + 0.85f * exp(-4f * fr)
+    return env * (0.7f * sin(TWO_PI_F * 9f * b) + 0.3f * sin(TWO_PI_F * 23f * b + 1f))
+}
+
+/**
+ * Dessine l'effet punch k : ce que devient le signal quand on le maintient.
+ * `since` = secondes depuis l'appui, `scroll` = défilement du signal (en temps), `glyph` = version miniature.
+ */
+private fun DrawScope.drawPunch(k: Int, since: Float, scroll: Float, glyph: Boolean, col: Color, ghost: Color) {
+    val w = size.width
+    val h = size.height
+    val cy = h / 2f
+    val amp = h * 0.42f
+    val n = if (glyph) 60 else 200
+    val span = 4f // le dessin montre 4 temps
+    val sw = if (glyph) 1.6.dp.toPx() else 2.2.dp.toPx()
+
+    fun path(f: (Float) -> Float): Path {
+        val p = Path()
+        for (i in 0..n) {
+            val q = i / n.toFloat()
+            val y = cy - amp * f(q).coerceIn(-1.2f, 1.2f)
+            if (i == 0) p.moveTo(w * q, y) else p.lineTo(w * q, y)
+        }
+        return p
+    }
+
+    // le signal d'origine, en pointillé léger
+    if (k >= 0) drawPath(path { punchSig(it * span + scroll) }, ghost, style = Stroke(1.dp.toPx()))
+
+    when (k) {
+        -1 -> drawPath(path { punchSig(it * span + scroll) }, col, style = Stroke(sw, cap = StrokeCap.Round))
+        0, 1, 2, 3, 11 -> {
+            val len = when (k) { 0 -> 1f; 1 -> 0.5f; 2 -> 0.25f; 3 -> 0.125f; else -> 2f }
+            // la boucle répète les derniers instants : on fige le début et on le répète
+            val frozen = scroll
+            val reps = (span / len).toInt().coerceAtLeast(1)
+            for (r in 1 until reps + 1) {
+                val x = w * (r * len / span)
+                if (x < w) drawLine(col.copy(alpha = 0.35f), Offset(x, h * 0.08f), Offset(x, h * 0.92f), strokeWidth = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f)))
+            }
+            drawRect(col.copy(alpha = 0.10f), Offset(0f, 0f), Size(w * (len / span).coerceAtMost(1f), h))
+            drawPath(path { punchSig(((it * span) % len) + frozen) }, col, style = Stroke(sw, cap = StrokeCap.Round))
+        }
+        4 -> {
+            val gate = 0.25f
+            // le son est coupé en rythme (stutter)
+            val p = path { q ->
+                val b = q * span
+                val on = ((b / gate).toInt() % 2) == 0
+                if (on) punchSig(b + scroll) else 0f
+            }
+            drawPath(p, col, style = Stroke(sw, cap = StrokeCap.Round))
+        }
+        5 -> {
+            drawPath(path { punchSig((1f - it) * span + scroll) }, col, style = Stroke(sw, cap = StrokeCap.Round))
+            val ay = h * 0.12f
+            drawLine(col, Offset(w * 0.9f, ay), Offset(w * 0.1f, ay), strokeWidth = sw)
+            drawLine(col, Offset(w * 0.1f, ay), Offset(w * 0.16f, ay - h * 0.07f), strokeWidth = sw)
+            drawLine(col, Offset(w * 0.1f, ay), Offset(w * 0.16f, ay + h * 0.07f), strokeWidth = sw)
+        }
+        6 -> {
+            // tape stop : la vitesse retombe à zéro en 0,8 s, les ondes s'étirent puis s'arrêtent
+            var u = 0f
+            val dx = 0.8f / n
+            val pts = FloatArray(n + 1)
+            for (i in 0..n) {
+                pts[i] = u
+                val t = since + i * dx
+                val sp = (1f - t / 0.8f).coerceAtLeast(0f)
+                u += sp * span / n * 1.0f * 1.0f
+            }
+            drawPath(path { q -> punchSig(pts[(q * n).toInt().coerceIn(0, n)] + scroll) }, col, style = Stroke(sw, cap = StrokeCap.Round))
+        }
+        7 -> drawPath(path { punchSig((it * span) * 2f + scroll) }, col, style = Stroke(sw, cap = StrokeCap.Round))
+        8 -> drawPath(path { punchSig((it * span) * 0.5f + scroll) }, col, style = Stroke(sw, cap = StrokeCap.Round))
+        9 -> {
+            drawPath(path { punchSig(it * span + scroll - 0.012f) }, col.copy(alpha = 0.55f), style = Stroke(sw, cap = StrokeCap.Round))
+            drawPath(path { punchSig(it * span * 1.01f + scroll) }, col.copy(alpha = 0.8f), style = Stroke(sw, cap = StrokeCap.Round))
+            drawPath(path { punchSig(it * span * 0.99f + scroll + 0.012f) }, col.copy(alpha = 0.55f), style = Stroke(sw, cap = StrokeCap.Round))
+        }
+        else -> {
+            // filtre passe-bas qui balaie : le signal s'adoucit
+            val sweep = (since * 0.7f).coerceIn(0f, 1f)
+            val soft = 1f - 0.9f * sweep
+            drawPath(path { q ->
+                val b = q * span + scroll
+                (0.7f * sin(TWO_PI_F * 9f * b) + 0.3f * soft * sin(TWO_PI_F * 23f * b + 1f)) *
+                    (0.15f + 0.85f * exp(-4f * (b - floor(b))))
+            }, col, style = Stroke(sw, cap = StrokeCap.Round))
+            val x = w * (1f - sweep)
+            drawLine(Amber, Offset(x, 0f), Offset(x, h), strokeWidth = 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f)))
+        }
+    }
+}
+
+/** Petit pictogramme d'un effet punch, dessiné dans son bouton. */
+@Composable
+internal fun PunchGlyph(k: Int, on: Boolean, modifier: Modifier) {
+    Canvas(modifier) {
+        drawPunch(k, 0.25f, 0.2f, true, if (on) Color.White else Cyan, Dim.copy(alpha = 0.35f))
+    }
+}
+
+/** Vue animée de l'effet punch maintenu : le signal avant (gris) et après (rose), sur le spectre du son en direct. */
+@Composable
+internal fun PunchViz(state: SamplerState) = Vizable(listOf(state.engine.punch.mix)) { PunchVizBody(state) }
+
+@Composable
+private fun PunchVizBody(state: SamplerState) {
+    val spectrum = state.engine.spectrum
+    val memo = remember { floatArrayOf(-1f, 0f) } // effet actif, moment de l'appui
+    VizCanvas(live = true, height = 110.dp) {
+        val w = size.width
+        val h = size.height
+        var act = -1
+        for (k in 0 until 12) if (state.punchActive[k]) act = k
+        val now = nowSec()
+        if (act.toFloat() != memo[0]) {
+            memo[0] = act.toFloat()
+            memo[1] = now
+        }
+        val since = (now - memo[1]).coerceAtLeast(0f)
+        // spectre du mix en fond (reste visible : on voit le filtre ou le tape stop agir)
+        val bins = spectrum.bins
+        val bw = w / bins.size
+        for (i in bins.indices) {
+            val bh = bins[i] * h * 0.7f
+            drawRect(Violet.copy(alpha = 0.20f), Offset(i * bw, h - bh), Size(bw * 0.8f, bh))
+        }
+        val scroll = if (act < 0) now * 0.9f else memo[1] * 0.9f // l'effet fige la position au moment de l'appui
+        drawPunch(act, since, scroll, false, if (act < 0) Dim else Pink, Dim.copy(alpha = 0.45f))
+        if (act < 0) {
+            // invite
+        }
+    }
+    VizCaption("gris = le son tel qu'il est · rose = le son avec l'effet maintenu (boucle, coupure, inversion, ralentissement, octave, filtre)")
+}
+
+
+// ------------------------------------------------------------------ LFO animé
+
+/** Forme du LFO choisi, avec un point lumineux qui la parcourt à la vitesse réglée (touche : profondeur). */
+@Composable
+internal fun LfoViz(state: SamplerState, e: Effect) {
+    VizCanvas(
+        height = 84.dp,
+        onTouch = { _, y, _ -> e.autoDepth.norm = 1f - y },
+    ) {
+        val w = size.width
+        val h = size.height
+        val idx = e.autoRate.value.toInt().coerceIn(0, 7)
+        val beats = floatArrayOf(16f, 8f, 4f, 2f, 1f, 0.5f, 0.25f)
+        val hz = if (idx >= 7) e.autoHz.value else state.seq.bpm.value / 60f / beats[idx]
+        val kind = e.autoShape.value.toInt()
+        val dep = max(e.autoDepth.value, 0.06f)
+        val cy = h / 2f
+        val amp = h * 0.40f * dep
+        fun shape(p: Float): Float {
+            val q = p - floor(p)
+            return when (kind) {
+                0 -> sin(TWO_PI_F * q)
+                1 -> if (q < 0.5f) 4f * q - 1f else 3f - 4f * q
+                2 -> 2f * q - 1f
+                3 -> if (q < 0.5f) 1f else -1f
+                else -> sin(floor(q * 6f) * 12.9898f)
+            }
+        }
+        drawLine(Line, Offset(0f, cy), Offset(w, cy), strokeWidth = 1f)
+        val ph = (nowSec() * hz) % 1f
+        val full = Path()
+        for (i in 0..120) {
+            val q = i / 120f
+            val x = w * q
+            val y = cy - amp * shape(q)
+            if (i == 0) full.moveTo(x, y) else full.lineTo(x, y)
+        }
+        drawPath(full, Amber.copy(alpha = 0.35f), style = Stroke(1.5.dp.toPx()))
+        // partie déjà parcourue, en lumineux
+        val done = Path()
+        val upTo = (ph * 120f).toInt()
+        for (i in 0..upTo) {
+            val q = i / 120f
+            val x = w * q
+            val y = cy - amp * shape(q)
+            if (i == 0) done.moveTo(x, y) else done.lineTo(x, y)
+        }
+        glowPath(done, Amber)
+        val dx = w * ph
+        val dy = cy - amp * shape(ph)
+        drawLine(Amber.copy(alpha = 0.3f), Offset(dx, 0f), Offset(dx, h), strokeWidth = 1.dp.toPx())
+        drawCircle(Amber.copy(alpha = 0.35f), 12.dp.toPx(), Offset(dx, dy))
+        drawCircle(Color.White, 5.dp.toPx(), Offset(dx, dy))
+    }
+    VizCaption("forme du LFO · le point parcourt un cycle à la vitesse réglée · touche en haut/bas pour la profondeur")
 }
