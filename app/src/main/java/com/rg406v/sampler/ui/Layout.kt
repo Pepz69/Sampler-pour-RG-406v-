@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.rg406v.sampler.ui
 
 import androidx.compose.foundation.Canvas
