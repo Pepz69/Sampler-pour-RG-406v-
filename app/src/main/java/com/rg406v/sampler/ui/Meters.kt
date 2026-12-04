@@ -151,6 +151,7 @@ internal fun MeterStrip(state: SamplerState) {
 
 @Composable
 internal fun FxBody(state: SamplerState, sel: Effect) {
+    FxVisual(state, sel)
     when (sel) {
         is EqFx -> EqPanel(state, sel)
         is CompressorFx -> {

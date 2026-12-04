@@ -108,6 +108,7 @@ fun SamplerApp(state: SamplerState) {
     MaterialTheme(colorScheme = darkColorScheme(primary = Violet)) {
         Surface(color = Bg, contentColor = TextHi, modifier = Modifier.fillMaxSize()) {
             AppShell(state)
+            VizFullscreen()
         }
     }
 }
@@ -368,6 +369,7 @@ internal fun PadPanel(state: SamplerState) {
 
             when (mode) {
                 1 -> {
+                    GrainViz(pad)
                     SectionTitle("grains")
                     KnobGrid(listOf(pad.gPos, pad.gSize, pad.gDens, pad.gSpray, pad.gDetune, pad.gScan), acc)
                     SectionTitle("son")
@@ -375,6 +377,7 @@ internal fun PadPanel(state: SamplerState) {
                 }
                 3 -> WavetableBody(pad, acc)
                 2 -> {
+                    FmViz(pad)
                     SectionTitle("fm")
                     KnobGrid(listOf(pad.fmRatio, pad.fmIndex, pad.fmFeedback, pad.fmModDecay), acc)
                     SectionTitle("son")
@@ -386,6 +389,7 @@ internal fun PadPanel(state: SamplerState) {
                 }
             }
             SectionTitle("enveloppe")
+            EnvelopeViz(pad)
             KnobGrid(listOf(pad.attack, pad.decay, pad.sustain, pad.release), acc)
 
             Text(
@@ -423,6 +427,7 @@ internal fun EditSection(state: SamplerState, pad: PadParams, mode: Int) {
 
     Waveform(pad, false, acc)
     Text("$info · glisse sur la forme d'onde pour placer les repères", fontSize = 10.sp, color = Dim)
+    EditViz(state, pad, acc)
 
     SectionTitle("sélection")
     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -693,6 +698,7 @@ internal fun WavetableBody(pad: PadParams, acc: Accent) {
     val open = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val t = pad.wtTable.value.toInt()
     androidx.compose.runtime.LaunchedEffect(t) { Wavetables.prefetch(t) }
+    WavetableViz(pad)
     SectionTitle("table")
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Pill("‹", false, acc, hPad = 10) { pad.wtTable.value = ((t - 1 + Wavetables.COUNT) % Wavetables.COUNT).toFloat() }
